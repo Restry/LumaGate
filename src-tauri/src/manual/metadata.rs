@@ -328,6 +328,63 @@ pub fn enrich_codex_entry(entry: &mut Value, model: &Model) {
     }
 }
 
+/// Splits an optional reasoning-effort suffix like `copilot/gemini-4-neon:high`
+/// (used by Antigravity and similar clients) into `(base_model, Some("high"))`.
+/// Only recognizes known effort levels so Ollama-style tags like `qwen3:32b` stay intact.
+pub fn split_model_effort(raw: &str) -> (&str, Option<&'static str>) {
+    let Some((base, suffix)) = raw.rsplit_once(':') else {
+        return (raw, None);
+    };
+    if base.is_empty() {
+        return (raw, None);
+    }
+    let effort = match suffix.to_ascii_lowercase().as_str() {
+        "minimal" => "minimal",
+        "low" => "low",
+        "medium" => "medium",
+        "high" => "high",
+        "xhigh" => "xhigh",
+        "max" => "max",
+        _ => return (raw, None),
+    };
+    (base, Some(effort))
+}
+
+/// When a request specifies a model with an `:effort` suffix (e.g. Antigravity's
+/// `copilot/gemini-4-neon:high`) without explicitly setting `reasoning_effort` /
+/// `reasoning.effort`, inject that effort before `normalize_reasoning_effort`.
+pub fn apply_model_effort_hint(requested_model: Option<&str>, body: &mut Value) {
+    let Some(effort) = requested_model.and_then(|m| split_model_effort(m).1) else {
+        return;
+    };
+    let Some(root) = body.as_object_mut() else {
+        return;
+    };
+    let has_chat_effort = root
+        .get("reasoning_effort")
+        .and_then(Value::as_str)
+        .is_some_and(|s| !s.trim().is_empty());
+    let has_responses_effort = root
+        .get("reasoning")
+        .and_then(Value::as_object)
+        .and_then(|r| r.get("effort"))
+        .and_then(Value::as_str)
+        .is_some_and(|s| !s.trim().is_empty());
+    if has_chat_effort || has_responses_effort {
+        return;
+    }
+    if root.contains_key("input") && !root.contains_key("messages") {
+        let reasoning = root
+            .entry("reasoning".to_string())
+            .or_insert_with(|| json!({}));
+        if let Some(obj) = reasoning.as_object_mut() {
+            obj.insert("effort".into(), json!(effort));
+        }
+    } else if root.contains_key("messages") {
+        root.insert("reasoning_effort".into(), json!(effort));
+    }
+}
+
 /// 当客户端（如 Codex）发出的 `reasoning.effort` 或 `reasoning_effort` 不在目标模型声明的支持集合内时：
 /// - 若请求 `"none"` 但模型不支持关闭推理，则移除 `effort`（若 `reasoning` 对象变空则移除整个字段），由上游使用默认档位；
 /// - 若请求其他越界档位（如 `"ultra"` / `"xhigh"` / `"minimal"`），自动夹紧到最接近的受支持档位，避免上游返回 HTTP 400。
@@ -621,5 +678,27 @@ mod tests {
         let mut body5 = json!({"model": "gpt-6-sol", "reasoning": {"effort": "none"}});
         normalize_reasoning_effort(&provider_with_none, &mut body5);
         assert_eq!(body5["reasoning"]["effort"], "none");
+    }
+
+    #[test]
+    fn split_model_effort_and_hint_work_for_antigravity_and_keep_ollama_tags() {
+        assert_eq!(
+            split_model_effort("copilot/gemini-4-neon:high"),
+            ("copilot/gemini-4-neon", Some("high"))
+        );
+        assert_eq!(split_model_effort("qwen3:32b"), ("qwen3:32b", None));
+
+        let mut chat = json!({"model": "gemini-4-neon", "messages": [{"role": "user", "content": "hi"}]});
+        apply_model_effort_hint(Some("copilot/gemini-4-neon:xhigh"), &mut chat);
+        assert_eq!(chat["reasoning_effort"], "xhigh");
+
+        let mut resp = json!({"model": "gpt-6.1-sol", "input": []});
+        apply_model_effort_hint(Some("copilot/gpt-6.1-sol:high"), &mut resp);
+        assert_eq!(resp["reasoning"]["effort"], "high");
+
+        // Explicit effort in request body is preserved over suffix hint.
+        let mut explicit = json!({"model": "gemini-4-neon", "messages": [], "reasoning_effort": "low"});
+        apply_model_effort_hint(Some("copilot/gemini-4-neon:high"), &mut explicit);
+        assert_eq!(explicit["reasoning_effort"], "low");
     }
 }

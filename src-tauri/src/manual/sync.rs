@@ -21,6 +21,7 @@ pub enum Agent {
     Pi,
     Claude,
     Codex,
+    Antigravity,
     Opencode,
     Openclaw,
     Hermes,
@@ -32,6 +33,7 @@ impl Agent {
             Self::Pi => "pi",
             Self::Claude => "claude",
             Self::Codex => "codex",
+            Self::Antigravity => "agy",
             Self::Opencode => "opencode",
             Self::Openclaw => "openclaw",
             Self::Hermes => "hermes",
@@ -58,6 +60,8 @@ pub struct AutoSyncSettings {
     pub claude: bool,
     #[serde(default)]
     pub pi: bool,
+    #[serde(default)]
+    pub antigravity: bool,
     #[serde(default)]
     pub opencode: bool,
     #[serde(default)]
@@ -88,6 +92,7 @@ impl AutoSyncSettings {
             Agent::Codex => self.codex = enabled,
             Agent::Claude => self.claude = enabled,
             Agent::Pi => self.pi = enabled,
+            Agent::Antigravity => self.antigravity = enabled,
             Agent::Opencode => self.opencode = enabled,
             Agent::Openclaw => self.openclaw = enabled,
             Agent::Hermes => self.hermes = enabled,
@@ -123,6 +128,8 @@ pub struct SimpleClientStatus {
     pub connected: bool,
     pub installed: bool,
     pub current_base_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub current_model: Option<String>,
     pub auto_sync: bool,
 }
 
@@ -132,6 +139,7 @@ pub struct AgentsStatus {
     pub codex: CodexClientStatus,
     pub claude: SimpleClientStatus,
     pub pi: SimpleClientStatus,
+    pub antigravity: SimpleClientStatus,
     pub opencode: SimpleClientStatus,
     pub openclaw: SimpleClientStatus,
     pub hermes: SimpleClientStatus,
@@ -375,6 +383,140 @@ fn build_droid_custom_models(groups: &[super::catalog::Group], base: &str) -> Ve
         .collect()
 }
 
+fn format_effort_label(effort: &str) -> &'static str {
+    match effort {
+        "minimal" => "Minimal",
+        "low" => "Low",
+        "medium" => "Medium",
+        "high" => "High",
+        "xhigh" => "XHigh",
+        "max" => "Max",
+        _ => "Medium",
+    }
+}
+
+fn antigravity_provider_label(group: &super::catalog::Group) -> String {
+    if group.public_id.starts_with("copilot/") {
+        "Copilot".to_string()
+    } else if group.public_id.starts_with("codex/") {
+        "Codex".to_string()
+    } else if let Some(first) = group.provider_names.first() {
+        first.clone()
+    } else {
+        "LumaGate".to_string()
+    }
+}
+
+fn build_antigravity_model_list(groups: &[super::catalog::Group]) -> Vec<Value> {
+    const ANTIGRAVITY_EFFORTS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
+    let mut out = Vec::new();
+    for g in groups {
+        let base_name = g
+            .model
+            .name
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(&g.display_name);
+        let provider_label = antigravity_provider_label(g);
+        let base_display = if base_name
+            .to_ascii_lowercase()
+            .contains(&provider_label.to_ascii_lowercase())
+        {
+            base_name.to_string()
+        } else {
+            format!("{base_name} · {provider_label}")
+        };
+        let supports_images = g.model.image
+            || g.model
+                .input_modalities
+                .as_ref()
+                .is_some_and(|mods| mods.iter().any(|m| m.eq_ignore_ascii_case("image")));
+        let efforts: Vec<&str> = super::metadata::effective_reasoning_levels(&g.model)
+            .map(|levels| {
+                ANTIGRAVITY_EFFORTS
+                    .iter()
+                    .copied()
+                    .filter(|e| levels.iter().any(|l| l.eq_ignore_ascii_case(e)))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let supports_thinking = g.model.reasoning.unwrap_or(false) || !efforts.is_empty();
+
+        let make_entry = |model_id: String, display_name: String| {
+            let mut m = serde_json::Map::new();
+            m.insert("modelId".into(), json!(model_id));
+            m.insert("displayName".into(), json!(display_name));
+            if let Some(ctx) = g.model.context_window {
+                m.insert("maxTokens".into(), json!(ctx));
+            }
+            if let Some(out_tok) = g.model.max_output_tokens {
+                m.insert("maxOutputTokens".into(), json!(out_tok));
+            }
+            m.insert("supportsImages".into(), json!(supports_images));
+            m.insert("supportsThinking".into(), json!(supports_thinking));
+            Value::Object(m)
+        };
+
+        if efforts.len() > 1 {
+            for effort in efforts {
+                out.push(make_entry(
+                    format!("{}:{effort}", g.public_id),
+                    format!("{base_display} ({})", format_effort_label(effort)),
+                ));
+            }
+        } else {
+            out.push(make_entry(g.public_id.clone(), base_display));
+        }
+    }
+    out
+}
+
+/// 生成 Antigravity `GET /v1/models?format=antigravity` 与 `~/.antigravity/settings.json` 共用的模型目录。
+pub fn build_antigravity_models_payload(doc: &Document) -> Value {
+    let groups: Vec<_> = doc
+        .groups()
+        .into_iter()
+        .filter(|g| !g.blocked)
+        .collect();
+    json!({
+        "list": build_antigravity_model_list(&groups)
+    })
+}
+
+fn pick_antigravity_default_model(list: &[Value], existing: Option<&str>) -> Option<String> {
+    let ids: Vec<&str> = list
+        .iter()
+        .filter_map(|item| item.get("modelId").and_then(Value::as_str))
+        .collect();
+    if ids.is_empty() {
+        return None;
+    }
+    if let Some(current) = existing.map(str::trim).filter(|s| !s.is_empty()) {
+        if ids.contains(&current) {
+            return Some(current.to_string());
+        }
+        let (base, _) = super::metadata::split_model_effort(current);
+        for suffix in [":high", ":medium", ":low", ":xhigh", ":max"] {
+            let candidate = format!("{base}{suffix}");
+            if ids.iter().any(|id| *id == candidate) {
+                return Some(candidate);
+            }
+        }
+        if let Some(found) = ids.iter().find(|id| **id == base) {
+            return Some((*found).to_string());
+        }
+    }
+    // 优先为首个模型选择 high/medium 变体，否则取第一项
+    let first_base = super::metadata::split_model_effort(ids[0]).0;
+    for suffix in [":high", ":medium"] {
+        let candidate = format!("{first_base}{suffix}");
+        if ids.iter().any(|id| *id == candidate) {
+            return Some(candidate);
+        }
+    }
+    Some(ids[0].to_string())
+}
+
 fn read_catalog_model_slugs(path: &Path) -> Vec<String> {
     let Ok(bytes) = fs::read(path) else {
         return vec![];
@@ -531,6 +673,7 @@ pub fn inspect_agents(home: &Path, base: &str, auto_sync: &AutoSyncSettings) -> 
             connected,
             installed,
             current_base_url,
+            current_model: None,
             auto_sync: auto_sync.claude,
         }
     })();
@@ -554,7 +697,48 @@ pub fn inspect_agents(home: &Path, base: &str, auto_sync: &AutoSyncSettings) -> 
             connected,
             installed,
             current_base_url: connected.then_some(expected_v1_base.clone()),
+            current_model: None,
             auto_sync: auto_sync.pi,
+        }
+    })();
+
+    let antigravity = (|| {
+        let mut current_base_url = None;
+        let mut current_model = None;
+        let mut enabled = false;
+        let settings_path = home.join(".antigravity/settings.json");
+        if let Ok(Some(bytes)) = read(&settings_path) {
+            if let Ok(val) = serde_json::from_slice::<Value>(&bytes) {
+                enabled = val
+                    .pointer("/gateway/enabled")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                current_base_url = val
+                    .pointer("/gateway/url")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
+                current_model = val
+                    .pointer("/models/defaultModelId")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
+            }
+        }
+        let base_trimmed = base.trim_end_matches('/');
+        let connected = enabled
+            && current_base_url
+                .as_deref()
+                .map(|u| u.trim_end_matches('/'))
+                .is_some_and(|u| u == base_trimmed || u == expected_v1_base);
+        let installed = home.join(".antigravity").is_dir()
+            || home.join(".gemini/antigravity").is_dir()
+            || home.join(".gemini/antigravity-cli").is_dir()
+            || Path::new("/Applications/Antigravity.app").is_dir();
+        SimpleClientStatus {
+            connected,
+            installed,
+            current_base_url,
+            current_model,
+            auto_sync: auto_sync.antigravity,
         }
     })();
 
@@ -578,6 +762,7 @@ pub fn inspect_agents(home: &Path, base: &str, auto_sync: &AutoSyncSettings) -> 
             connected,
             installed,
             current_base_url,
+            current_model: None,
             auto_sync: auto_sync.opencode,
         }
     })();
@@ -600,6 +785,7 @@ pub fn inspect_agents(home: &Path, base: &str, auto_sync: &AutoSyncSettings) -> 
             connected,
             installed,
             current_base_url,
+            current_model: None,
             auto_sync: auto_sync.openclaw,
         }
     })();
@@ -629,6 +815,7 @@ pub fn inspect_agents(home: &Path, base: &str, auto_sync: &AutoSyncSettings) -> 
             connected,
             installed,
             current_base_url,
+            current_model: None,
             auto_sync: auto_sync.hermes,
         }
     })();
@@ -665,6 +852,7 @@ pub fn inspect_agents(home: &Path, base: &str, auto_sync: &AutoSyncSettings) -> 
             connected,
             installed,
             current_base_url,
+            current_model: None,
             auto_sync: auto_sync.droid,
         }
     })();
@@ -673,6 +861,7 @@ pub fn inspect_agents(home: &Path, base: &str, auto_sync: &AutoSyncSettings) -> 
         codex,
         claude,
         pi,
+        antigravity,
         opencode,
         openclaw,
         hermes,
@@ -772,6 +961,36 @@ pub fn sync_managed_catalogs(
     }
 
     let groups: Vec<_> = doc.groups().into_iter().filter(|g| !g.blocked).collect();
+
+    if settings.antigravity && status.antigravity.connected {
+        let path = home.join(".antigravity/settings.json");
+        if let Ok(Some(before)) = read(&path) {
+            if let Ok(mut config) = json_config(&Some(before)) {
+                let list = build_antigravity_model_list(&groups);
+                let existing_default = config
+                    .pointer("/models/defaultModelId")
+                    .and_then(Value::as_str)
+                    .map(str::to_string);
+                if let Ok(models_obj) = object_field(&mut config, "models") {
+                    models_obj.insert(
+                        "listSource".into(),
+                        json!(format!(
+                            "{}/v1/models?format=antigravity",
+                            base.trim_end_matches('/')
+                        )),
+                    );
+                    if let Some(def) =
+                        pick_antigravity_default_model(&list, existing_default.as_deref())
+                    {
+                        models_obj.insert("defaultModelId".into(), json!(def));
+                    }
+                    models_obj.insert("list".into(), Value::Array(list));
+                    let _ = crate::config::atomic_write_private(&path, &json_bytes(&config));
+                    updated.push(Agent::Antigravity);
+                }
+            }
+        }
+    }
 
     if settings.opencode && status.opencode.connected {
         let path = opencode_config_path(home);
@@ -876,6 +1095,33 @@ pub fn set_codex_default_model(home: &Path, model_id: &str) -> Result<(), String
     }
     crate::config::atomic_write_private(&path, config.to_string().as_bytes())
         .map_err(|e| e.to_string())
+}
+
+/// 更新 `~/.antigravity/settings.json` 的默认模型字段 `models.defaultModelId`。
+pub fn set_antigravity_default_model(home: &Path, model_id: &str) -> Result<(), String> {
+    let model_id = model_id.trim();
+    if model_id.is_empty() || model_id.len() > 200 || model_id.chars().any(char::is_control) {
+        return Err("无效的模型 ID".into());
+    }
+    let path = home.join(".antigravity/settings.json");
+    let before = read(&path)?;
+    let mut config = json_config(&before)?;
+    let resolved = config
+        .pointer("/models/list")
+        .and_then(Value::as_array)
+        .and_then(|list| pick_antigravity_default_model(list, Some(model_id)))
+        .filter(|picked| {
+            let (picked_base, _) = super::metadata::split_model_effort(picked);
+            let (req_base, _) = super::metadata::split_model_effort(model_id);
+            picked == model_id || picked_base == req_base
+        })
+        .unwrap_or_else(|| model_id.to_string());
+    let models_obj = object_field(&mut config, "models")?;
+    models_obj.insert("defaultModelId".into(), json!(resolved));
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    crate::config::atomic_write_private(&path, &json_bytes(&config)).map_err(|e| e.to_string())
 }
 
 /// 断开 Codex 与 LumaGate 的默认连接并还原先前保存的 `openai_base_url` 与 `model_catalog_json`。
@@ -1207,6 +1453,55 @@ impl Plan {
                         "将 Codex 桌面端与 CLI 接入 LumaGate（保留默认模型、MCP、Skills 与插件）。接入后在 LumaGate 启停模型会自动更新到 Codex。".into()
                     }
                 };
+            }
+            Agent::Antigravity => {
+                let path = home.join(".antigravity/settings.json");
+                let before = read(&path)?;
+                let mut config = json_config(&before)?;
+                let base_trimmed = base.trim_end_matches('/');
+                let list_source = format!("{base_trimmed}/v1/models?format=antigravity");
+                let list = build_antigravity_model_list(&groups);
+                let existing_default = config
+                    .pointer("/models/defaultModelId")
+                    .and_then(Value::as_str)
+                    .map(str::to_string);
+                let chosen_default =
+                    pick_antigravity_default_model(&list, existing_default.as_deref());
+
+                {
+                    let models_obj = object_field(&mut config, "models")?;
+                    models_obj.insert("listSource".into(), json!(list_source));
+                    if let Some(def) = &chosen_default {
+                        models_obj.insert("defaultModelId".into(), json!(def));
+                    }
+                    models_obj.insert("list".into(), Value::Array(list.clone()));
+                }
+                {
+                    let gateway_obj = object_field(&mut config, "gateway")?;
+                    gateway_obj.insert("enabled".into(), json!(true));
+                    gateway_obj.insert("url".into(), json!(base_trimmed));
+                    gateway_obj.insert("apiKey".into(), json!(super::LOCAL_TOKEN));
+                    gateway_obj.insert("wireProtocol".into(), json!("openai"));
+                }
+
+                files.push(FileChange {
+                    path,
+                    before,
+                    after: json_bytes(&config),
+                    summary: json!({
+                        "gateway": {
+                            "enabled": true,
+                            "url": base_trimmed,
+                            "wireProtocol": "openai"
+                        },
+                        "models": {
+                            "listSource": list_source,
+                            "defaultModelId": chosen_default,
+                            "count": list.len()
+                        }
+                    }),
+                });
+                note = "将 LumaGate 网关与模型目录写入 ~/.antigravity/settings.json（自动备份原配置），后续启停模型支持自动更新。".into();
             }
             Agent::Opencode => {
                 let path = opencode_config_path(home);
@@ -1710,5 +2005,89 @@ mod tests {
         assert!(status.openclaw.connected && status.openclaw.installed);
         assert!(status.hermes.connected && status.hermes.installed);
         assert!(status.droid.connected && status.droid.installed);
+    }
+
+    #[test]
+    fn antigravity_sync_writes_gateway_effort_variants_and_preserves_custom_keys() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().canonicalize().unwrap();
+        let base = "http://127.0.0.1:15722";
+        fs::create_dir_all(home.join(".antigravity")).unwrap();
+        fs::write(
+            home.join(".antigravity/settings.json"),
+            br#"{"customFlag":true,"models":{"defaultModelId":"copilot/gemini-4-neon:high"}}"#,
+        )
+        .unwrap();
+
+        let doc: Document = serde_json::from_value(json!({
+            "revision": 3,
+            "providers": [{
+                "id": "copilot-personal",
+                "name": "GitHub Copilot",
+                "baseUrl": "https://api.githubcopilot.com",
+                "keyEnv": "",
+                "protocol": "openai_chat",
+                "copilot": { "accountId": "a", "grantId": "g" },
+                "models": [{
+                    "id": "copilot/gemini-4-neon",
+                    "name": "Gemini 4 Neon",
+                    "contextWindow": 983040,
+                    "maxOutputTokens": 65536,
+                    "image": true,
+                    "reasoning": true,
+                    "reasoningLevels": ["low", "medium", "high", "xhigh"]
+                }]
+            }],
+            "policies": {},
+            "tests": {}
+        }))
+        .unwrap();
+
+        Plan::build(&home, &doc, Agent::Antigravity, base)
+            .unwrap()
+            .apply(3)
+            .unwrap();
+
+        let after: Value =
+            serde_json::from_slice(&fs::read(home.join(".antigravity/settings.json")).unwrap())
+                .unwrap();
+        assert_eq!(after["customFlag"], true);
+        assert_eq!(after["gateway"]["enabled"], true);
+        assert_eq!(after["gateway"]["url"], base);
+        assert_eq!(after["gateway"]["wireProtocol"], "openai");
+        assert_eq!(
+            after["models"]["listSource"],
+            "http://127.0.0.1:15722/v1/models?format=antigravity"
+        );
+        assert_eq!(after["models"]["defaultModelId"], "copilot/gemini-4-neon:high");
+        let list = after["models"]["list"].as_array().unwrap();
+        assert_eq!(list.len(), 4);
+        assert_eq!(list[0]["modelId"], "copilot/gemini-4-neon:low");
+        assert_eq!(list[2]["modelId"], "copilot/gemini-4-neon:high");
+        assert_eq!(list[2]["displayName"], "Gemini 4 Neon · Copilot (High)");
+        assert_eq!(list[2]["supportsImages"], true);
+        assert_eq!(list[2]["supportsThinking"], true);
+
+        let status = inspect_agents(&home, base, &AutoSyncSettings::default());
+        assert!(status.antigravity.connected);
+        assert!(status.antigravity.installed);
+        assert_eq!(
+            status.antigravity.current_model.as_deref(),
+            Some("copilot/gemini-4-neon:high")
+        );
+
+        // set_antigravity_default_model resolves base slug to preferred effort variant
+        set_antigravity_default_model(&home, "copilot/gemini-4-neon:medium").unwrap();
+        let after_def: Value =
+            serde_json::from_slice(&fs::read(home.join(".antigravity/settings.json")).unwrap())
+                .unwrap();
+        assert_eq!(
+            after_def["models"]["defaultModelId"],
+            "copilot/gemini-4-neon:medium"
+        );
+
+        // /v1/models?format=antigravity payload matches models.list
+        let api_payload = build_antigravity_models_payload(&doc);
+        assert_eq!(api_payload["list"].as_array().unwrap().len(), 4);
     }
 }

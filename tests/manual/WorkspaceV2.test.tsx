@@ -481,4 +481,33 @@ describe("接入与使用的下一步", () => {
     expect(commands()).not.toContain("manual_launch");
     expect(rpc).toHaveBeenCalledWith("manual_preview_sync", { agent: "codex" });
   });
+
+  it("支持展开 Antigravity 并一键同步模型到 ~/.antigravity/settings.json", async () => {
+    const user = userEvent.setup();
+    render(<ManualApp />);
+    await user.click(screen.getByRole("button", { name: "客户端" }));
+    await user.click(
+      await screen.findByRole("button", { name: "展开 Antigravity" }),
+    );
+    const copy = vi.spyOn(navigator.clipboard, "writeText");
+    await user.click(
+      screen.getByRole("button", { name: "复制 Antigravity 配置文件路径" }),
+    );
+    expect(copy).toHaveBeenCalledWith("~/.antigravity/settings.json");
+    await user.click(
+      screen.getByRole("button", { name: "一键接入 Antigravity" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await user.click(
+      within(dialog).getByRole("button", { name: "确认写入配置" }),
+    );
+    await waitFor(() =>
+      expect(rpc).toHaveBeenCalledWith("manual_apply_sync", {
+        planId: "fixture-plan",
+      }),
+    );
+    expect(rpc).toHaveBeenCalledWith("manual_preview_sync", {
+      agent: "antigravity",
+    });
+  });
 });

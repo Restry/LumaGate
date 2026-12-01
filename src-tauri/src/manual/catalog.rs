@@ -345,9 +345,14 @@ fn public_name_index(groups: &[Group]) -> super::names::Names<'_> {
 /// External model names may have safe convenience aliases. Internal policies still
 /// use resolve_group so adding a public alias cannot change persisted fallback graphs.
 pub fn resolve_public_group<'a>(groups: &'a [Group], name: &str) -> Option<&'a Group> {
-    public_name_index(groups)
-        .resolve(name)
-        .and_then(|index| groups.get(index))
+    let index = public_name_index(groups);
+    if let Some(found) = index.resolve(name).and_then(|i| groups.get(i)) {
+        return Some(found);
+    }
+    if let (base, Some(_effort)) = super::metadata::split_model_effort(name) {
+        return index.resolve(base).and_then(|i| groups.get(i));
+    }
+    None
 }
 
 pub fn deployment_version(source: &Source, model: &Model) -> String {

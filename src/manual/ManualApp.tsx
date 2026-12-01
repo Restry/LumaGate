@@ -549,6 +549,14 @@ export default function ManualApp({
                     return { text: `已将 ${modelId} 设为 Codex 默认模型` };
                   })
                 }
+                onSetAntigravityDefaultModel={(modelId) =>
+                  void action(async () => {
+                    await invoke("manual_set_antigravity_default_model", {
+                      modelId,
+                    });
+                    return { text: `已将 ${modelId} 设为 Antigravity 默认模型` };
+                  })
+                }
                 onMatchCodexModels={(modelIds) =>
                   void action(async () => {
                     const matched = await invoke<number>(

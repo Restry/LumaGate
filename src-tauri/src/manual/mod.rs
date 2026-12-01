@@ -1102,6 +1102,18 @@ async fn manual_set_codex_default_model(
 }
 
 #[tauri::command]
+async fn manual_set_antigravity_default_model(
+    state: State<'_, ManualState>,
+    model_id: String,
+) -> Result<(), String> {
+    let _guard = state.mutation.lock().await;
+    let home = crate::config::get_home_dir()
+        .canonicalize()
+        .map_err(|e| e.to_string())?;
+    sync::set_antigravity_default_model(&home, &model_id)
+}
+
+#[tauri::command]
 async fn manual_launch(agent: sync::Agent) -> Result<(), String> {
     // 参数只能来自枚举；不接受命令文本、环境变量或工作目录，避免启动入口变成配置注入入口。
     // 命令文本是编译期常量；只根据本机是否已写入网关 profile 在两个常量之间二选一。
@@ -1163,9 +1175,18 @@ fn http_error(status: StatusCode, code: &str, message: &str) -> Response {
         .into_response()
 }
 
-pub async fn models(HttpState(state): HttpState<ProxyState>) -> Response {
+pub async fn models(
+    HttpState(state): HttpState<ProxyState>,
+    axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
+) -> Response {
     match Document::load(&state.db) {
-        Ok(doc) => Json(catalog::public_models(&doc)).into_response(),
+        Ok(doc) => {
+            if params.get("format").map(String::as_str) == Some("antigravity") {
+                Json(sync::build_antigravity_models_payload(&doc)).into_response()
+            } else {
+                Json(catalog::public_models(&doc)).into_response()
+            }
+        }
         Err(_) => http_error(
             StatusCode::INTERNAL_SERVER_ERROR,
             "catalog_unavailable",
@@ -1353,6 +1374,7 @@ pub fn run() {
             manual_sync_now,
             manual_disconnect_codex,
             manual_set_codex_default_model,
+            manual_set_antigravity_default_model,
             manual_launch
         ])
         .build(context())

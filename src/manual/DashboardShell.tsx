@@ -26,6 +26,7 @@ import {
 } from "@/components/ui/tooltip";
 import type { Snapshot } from "./types";
 import type { Workspace } from "./workspaces";
+import { IconSwap } from "./ui";
 import { version as appVersion } from "../../package.json";
 import brandMark from "./assets/lumagate-mark.svg";
 
@@ -48,6 +49,7 @@ function countConnectedAgents(snapshot: Snapshot | null): number {
   if (!a) return 0;
   return [
     a.codex?.connected,
+    a.antigravity?.connected,
     a.claude?.connected,
     a.pi?.connected,
     a.opencode?.connected,
@@ -288,7 +290,12 @@ export function DashboardShell({
               >
                 <i aria-hidden />
                 <span>{!snapshot ? "连接中" : running ? "运行中" : "启动网关"}</span>
-                {running ? <Square size={9} aria-hidden /> : <Play size={9} aria-hidden />}
+                <IconSwap
+                  swapped={running}
+                  size={10}
+                  primary={<Play size={9} strokeWidth={2} className="mg-icon-play" />}
+                  secondary={<Square size={9} strokeWidth={2} />}
+                />
               </button>
               <button
                 type="button"
@@ -299,7 +306,12 @@ export function DashboardShell({
                 aria-label="复制目录地址"
               >
                 <code>{endpointLabel}</code>
-                {copiedAddr ? <Check size={11} /> : <Copy size={11} />}
+                <IconSwap
+                  swapped={copiedAddr}
+                  size={12}
+                  primary={<Copy size={11} strokeWidth={1.75} />}
+                  secondary={<Check size={11} strokeWidth={2} className="mg-icon-check" />}
+                />
               </button>
             </div>
 
@@ -314,7 +326,7 @@ export function DashboardShell({
                       aria-current={tab === entry.id ? "page" : undefined}
                       onClick={() => onTab(entry.id)}
                     >
-                      <entry.icon size={15} strokeWidth={1.85} aria-hidden />
+                      <entry.icon size={15} strokeWidth={1.75} aria-hidden />
                       {entry.id === "settings" && hasUpdate && (
                         <i className="mg-nav-badge" aria-label="有可用更新" />
                       )}
@@ -331,7 +343,12 @@ export function DashboardShell({
                     aria-label="切换外观"
                     onClick={() => setDark((v) => !v)}
                   >
-                    {dark ? <Sun size={15} /> : <Moon size={15} />}
+                    <IconSwap
+                      swapped={dark}
+                      size={15}
+                      primary={<Moon size={15} strokeWidth={1.75} />}
+                      secondary={<Sun size={15} strokeWidth={1.75} />}
+                    />
                   </button>
                 </TooltipTrigger>
                 <TooltipContent side="bottom">

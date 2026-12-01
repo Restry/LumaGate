@@ -3,6 +3,7 @@ export type Agent =
   | "pi"
   | "claude"
   | "codex"
+  | "antigravity"
   | "opencode"
   | "openclaw"
   | "hermes"
@@ -72,6 +73,7 @@ export interface SimpleClientStatus {
   connected: boolean;
   installed?: boolean;
   currentBaseUrl: string | null;
+  currentModel?: string | null;
   autoSync: boolean;
 }
 
@@ -79,6 +81,7 @@ export interface AgentsStatus {
   codex: CodexClientStatus;
   claude: SimpleClientStatus;
   pi: SimpleClientStatus;
+  antigravity?: SimpleClientStatus;
   opencode?: SimpleClientStatus;
   openclaw?: SimpleClientStatus;
   hermes?: SimpleClientStatus;

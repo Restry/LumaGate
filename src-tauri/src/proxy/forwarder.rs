@@ -1319,8 +1319,16 @@ impl RequestForwarder {
             mapped_body
         };
 
+        let requested_model_name = body
+            .get("model")
+            .and_then(Value::as_str)
+            .map(str::to_string);
         // 与 CCH 对齐：请求前不做 thinking 主动改写（仅保留兼容入口）
         let mut mapped_body = normalize_thinking_type(mapped_body);
+        crate::manual::metadata::apply_model_effort_hint(
+            requested_model_name.as_deref(),
+            &mut mapped_body,
+        );
         if let Some(model) = provider.settings_config.get("manual_upstream_model") {
             mapped_body["model"] = model.clone();
         }

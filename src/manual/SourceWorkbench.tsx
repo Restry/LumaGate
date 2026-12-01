@@ -2,7 +2,6 @@ import { useMemo, useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
-  ChevronDown,
   ChevronRight,
   KeyRound,
   Layers3,
@@ -269,11 +268,11 @@ export function SourceWorkbench({
                     onClick={() => toggleExpand(source.id)}
                   >
                     <span className="mg-acc-chevron" aria-hidden>
-                      {isExpanded ? (
-                        <ChevronDown size={15} />
-                      ) : (
-                        <ChevronRight size={15} />
-                      )}
+                      <ChevronRight
+                        size={15}
+                        strokeWidth={1.75}
+                        className="mg-chevron-icon"
+                      />
                     </span>
                     <i
                       className={`mg-status-dot ${source.enabled ? "is-on" : ""}`}
@@ -469,16 +468,17 @@ export function SourceWorkbench({
         <div className="mg-disclosure-wrap">
           <button
             type="button"
-            className="mg-disclosure-trigger"
+            className={`mg-disclosure-trigger ${allModelsVisible ? "is-open" : ""}`}
             aria-expanded={allModelsVisible}
             onClick={toggleAllModelsView}
           >
-            {allModelsVisible ? (
-              <ChevronDown size={15} aria-hidden />
-            ) : (
-              <ChevronRight size={15} aria-hidden />
-            )}
-            <Layers3 size={14} aria-hidden />
+            <ChevronRight
+              size={15}
+              strokeWidth={1.75}
+              className="mg-chevron-icon"
+              aria-hidden
+            />
+            <Layers3 size={14} strokeWidth={1.75} aria-hidden />
             <span>查看全部可用模型（{activeGroupCount} 个）</span>
             <small>同名模型按 Provider 自动加前缀区分（如 codex/…、copilot/…）</small>
           </button>

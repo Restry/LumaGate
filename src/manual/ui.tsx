@@ -32,6 +32,36 @@ export const ActionButton = forwardRef<HTMLButtonElement, ButtonProps>(
     );
   },
 );
+
+/** Contextual icon cross-fade (opacity + scale 0.25->1 + blur 4px->0px). */
+export function IconSwap({
+  swapped,
+  primary,
+  secondary,
+  size = 14,
+  className,
+}: {
+  swapped: boolean;
+  primary: ReactNode;
+  secondary: ReactNode;
+  size?: number;
+  className?: string;
+}) {
+  return (
+    <span
+      className={cn("mg-icon-swap", className)}
+      style={{ width: size, height: size }}
+      aria-hidden
+    >
+      <span className="mg-icon-swap-layer" data-active={!swapped}>
+        {primary}
+      </span>
+      <span className="mg-icon-swap-layer" data-active={swapped}>
+        {secondary}
+      </span>
+    </span>
+  );
+}
 export function Modal({
   title,
   description,

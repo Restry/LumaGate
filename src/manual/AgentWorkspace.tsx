@@ -2,7 +2,6 @@ import { useMemo, useState } from "react";
 import {
   ArrowDownToLine,
   Check,
-  ChevronDown,
   ChevronRight,
   Copy,
   RefreshCw,
@@ -13,7 +12,7 @@ import {
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import { ActionButton } from "./ui";
+import { ActionButton, IconSwap } from "./ui";
 import { compactTokens } from "./log-usage";
 import {
   displayModel,
@@ -40,6 +39,11 @@ export const agentInfo: AgentMeta[] = [
     id: "codex",
     name: "Codex",
     configPath: "~/.codex/config.toml",
+  },
+  {
+    id: "antigravity",
+    name: "Antigravity",
+    configPath: "~/.antigravity/settings.json",
   },
   {
     id: "claude",
@@ -73,6 +77,11 @@ export const agentInfo: AgentMeta[] = [
   },
 ];
 
+function stripEffortSuffix(modelId: string | null | undefined): string {
+  if (!modelId) return "";
+  return modelId.replace(/:(minimal|low|medium|high|xhigh|max)$/i, "");
+}
+
 export function AgentWorkspace({
   agent: controlledAgent,
   onAgentChange,
@@ -87,6 +96,7 @@ export function AgentWorkspace({
   onToggleAutoSync,
   onDisconnectCodex,
   onSetCodexDefaultModel,
+  onSetAntigravityDefaultModel,
   onMatchCodexModels,
   onBlockModel,
 }: {
@@ -106,6 +116,7 @@ export function AgentWorkspace({
   onToggleAutoSync?: (agent: Agent, enabled: boolean) => void;
   onDisconnectCodex?: () => void;
   onSetCodexDefaultModel?: (modelId: string) => void;
+  onSetAntigravityDefaultModel?: (modelId: string) => void;
   onMatchCodexModels?: (modelIds: string[]) => void;
   onBlockModel?: (modelIds: string[], blocked: boolean) => void;
 }) {
@@ -113,6 +124,15 @@ export function AgentWorkspace({
     controlledAgent ?? null,
   );
   const [query, setQuery] = useState("");
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+  const handleCopy = (key: string, text: string, label: string) => {
+    onCopy(text, label);
+    setCopiedKey(key);
+    setTimeout(() => {
+      setCopiedKey((curr) => (curr === key ? null : curr));
+    }, 1500);
+  };
 
   const activeExpanded = controlledAgent ?? expandedAgent;
 
@@ -212,7 +232,11 @@ export function AgentWorkspace({
             codex.catalogModels.length > 0 &&
             !!onMatchCodexModels;
           const defaultModel =
-            item.id === "codex" ? codex?.currentModel ?? null : null;
+            item.id === "codex"
+              ? codex?.currentModel ?? null
+              : item.id === "antigravity"
+                ? agentsStatus?.antigravity?.currentModel ?? null
+                : null;
 
           const summarySub = defaultModel
             ? `默认模型 ${defaultModel}`
@@ -235,11 +259,11 @@ export function AgentWorkspace({
                   onClick={() => setExpanded(expanded ? null : item.id)}
                 >
                   <span className="mg-acc-chevron" aria-hidden>
-                    {expanded ? (
-                      <ChevronDown size={15} />
-                    ) : (
-                      <ChevronRight size={15} />
-                    )}
+                    <ChevronRight
+                      size={15}
+                      strokeWidth={1.75}
+                      className="mg-chevron-icon"
+                    />
                   </span>
                   <i
                     className={`mg-status-dot ${connected ? "is-on" : ""}`}
@@ -309,10 +333,17 @@ export function AgentWorkspace({
                           className="mg-path-copy"
                           aria-label={`复制 ${item.name} 配置文件路径`}
                           title="复制路径"
-                          onClick={() => onCopy(item.configPath, "配置文件路径")}
+                          onClick={() =>
+                            handleCopy(`path:${item.id}`, item.configPath, "配置文件路径")
+                          }
                         >
                           <code>{item.configPath}</code>
-                          <Copy size={11} aria-hidden />
+                          <IconSwap
+                            swapped={copiedKey === `path:${item.id}`}
+                            size={12}
+                            primary={<Copy size={11} strokeWidth={1.75} />}
+                            secondary={<Check size={11} strokeWidth={2} className="mg-icon-check" />}
+                          />
                         </button>
                       </span>
                     </div>
@@ -390,7 +421,19 @@ export function AgentWorkspace({
                       {filteredModels.map((group) => {
                         const slug = group.publicId ?? displayModel(group);
                         const isDefault =
-                          item.id === "codex" && codex?.currentModel === slug;
+                          (item.id === "codex" && codex?.currentModel === slug) ||
+                          (item.id === "antigravity" &&
+                            (agentsStatus?.antigravity?.currentModel === slug ||
+                              stripEffortSuffix(
+                                agentsStatus?.antigravity?.currentModel,
+                              ) === slug));
+                        const setDefaultHandler =
+                          item.id === "codex"
+                            ? onSetCodexDefaultModel
+                            : item.id === "antigravity"
+                              ? onSetAntigravityDefaultModel
+                              : undefined;
+                        const copyIdKey = `model:${item.id}:${group.id}`;
                         return (
                           <li key={group.id} className="mg-client-model-row">
                             <div className="mg-client-model-main">
@@ -401,7 +444,7 @@ export function AgentWorkspace({
                                 </span>
                                 {isDefault && (
                                   <span className="mg-default-tag">
-                                    <Check size={11} aria-hidden />
+                                    <Check size={11} strokeWidth={2} aria-hidden />
                                     默认
                                   </span>
                                 )}
@@ -414,27 +457,30 @@ export function AgentWorkspace({
                               </small>
                             </div>
                             <div className="mg-client-model-actions">
-                              {item.id === "codex" &&
-                                onSetCodexDefaultModel &&
-                                !isDefault && (
-                                  <ActionButton
-                                    variant="ghost"
-                                    size="sm"
-                                    disabled={disabled}
-                                    onClick={() => onSetCodexDefaultModel(slug)}
-                                  >
-                                    <Star size={12} aria-hidden />
-                                    设为默认
-                                  </ActionButton>
-                                )}
+                              {setDefaultHandler && !isDefault && (
+                                <ActionButton
+                                  variant="ghost"
+                                  size="sm"
+                                  disabled={disabled}
+                                  onClick={() => setDefaultHandler(slug)}
+                                >
+                                  <Star size={12} strokeWidth={1.75} aria-hidden />
+                                  设为默认
+                                </ActionButton>
+                              )}
                               <ActionButton
                                 variant="ghost"
                                 size="icon"
                                 aria-label={`复制模型 ID ${slug}`}
                                 title="复制模型 ID"
-                                onClick={() => onCopy(slug, "模型 ID")}
+                                onClick={() => handleCopy(copyIdKey, slug, "模型 ID")}
                               >
-                                <Copy size={13} />
+                                <IconSwap
+                                  swapped={copiedKey === copyIdKey}
+                                  size={13}
+                                  primary={<Copy size={13} strokeWidth={1.75} />}
+                                  secondary={<Check size={13} strokeWidth={2} className="mg-icon-check" />}
+                                />
                               </ActionButton>
                               {onBlockModel && (
                                 <Switch

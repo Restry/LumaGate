@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   ArrowRight,
-  ChevronDown,
   ChevronRight,
   Info,
   Layers3,
@@ -116,6 +115,7 @@ export function Overview({ snapshot, onLogs, onProviders, onAgents }: Props) {
   const agentEntries = agents
     ? [
         agents.codex,
+        agents.antigravity,
         agents.claude,
         agents.pi,
         agents.opencode,
@@ -219,8 +219,8 @@ export function Overview({ snapshot, onLogs, onProviders, onAgents }: Props) {
             <strong>Agents 客户端接入</strong>
             <small>
               {connectedAgents > 0
-                ? `已接入 ${connectedAgents} 个本地 Agent（支持 7 款主流 CLI）`
-                : "一键接入 Codex、Claude Code、Pi、OpenCode、Hermes 等"}
+                ? `已接入 ${connectedAgents} 个本地 Agent（支持 8 款主流 Agent / CLI）`
+                : "一键接入 Codex、Antigravity、Claude Code、Pi、OpenCode 等"}
             </small>
           </div>
           <span className="mg-workflow-action">
@@ -391,15 +391,11 @@ export function Overview({ snapshot, onLogs, onProviders, onAgents }: Props) {
       <div className="mg-disclosure-wrap">
         <button
           type="button"
-          className="mg-disclosure-trigger"
+          className={`mg-disclosure-trigger ${showDetails ? "is-open" : ""}`}
           aria-expanded={showDetails}
           onClick={() => setShowDetails((v) => !v)}
         >
-          {showDetails ? (
-            <ChevronDown size={15} aria-hidden />
-          ) : (
-            <ChevronRight size={15} aria-hidden />
-          )}
+          <ChevronRight size={15} strokeWidth={1.75} className="mg-chevron-icon" aria-hidden />
           <span>展开详细分析</span>
           <small>
             来源健康 · 近期异常（{stats?.failed ?? 0}） · 模型用量排行
