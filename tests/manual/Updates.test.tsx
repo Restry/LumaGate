@@ -48,6 +48,7 @@ it("shows a non-blocking banner and dismiss removes it without downloading", asy
     <UpdateBanner view={view} onInstall={onInstall} onDismiss={onDismiss} />,
   );
   expect(screen.getByText("发现新版本 3.24.8")).toBeVisible();
+  expect(screen.getByText("官方更新说明")).toBeVisible();
   expect(rpc).not.toHaveBeenCalledWith(
     "manual_update_install",
     expect.anything(),

@@ -31,6 +31,14 @@ export type UpdateView = {
 const busyPhase = (phase: Phase) =>
   ["checking", "downloading", "waiting", "installing"].includes(phase);
 const megabytes = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+function summarizeUpdateNotes(notes: string | null | undefined): string {
+  if (!notes) return "";
+  const lines = notes
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^\s*(?:[-*•]+|#+\s*)/, "").trim())
+    .filter(Boolean);
+  return lines.slice(0, 3).join(" ");
+}
 
 export function Updates({ settingsVisible }: { settingsVisible: boolean }) {
   const [view, setView] = useState<UpdateView | null>(null);
@@ -165,10 +173,17 @@ export function Updates({ settingsVisible }: { settingsVisible: boolean }) {
           <p>上次检查：{new Date(view.checkedAt).toLocaleString()}</p>
         )}
         {canInstall && (
-          <ActionButton disabled={pending} onClick={install}>
-            {view.phase === "ready" ? "安装并重启" : "下载并更新"}
-            {` ${view.version}`}
-          </ActionButton>
+          <>
+            {summarizeUpdateNotes(view.notes) && (
+              <p className="mg-update-summary">
+                {summarizeUpdateNotes(view.notes)}
+              </p>
+            )}
+            <ActionButton disabled={pending} onClick={install}>
+              {view.phase === "ready" ? "安装并重启" : "下载并更新"}
+              {` ${view.version}`}
+            </ActionButton>
+          </>
         )}
         <p>
           仅从 Restry/LumaGate
@@ -193,35 +208,45 @@ export function UpdateBanner({
 }) {
   const busy = busyPhase(view.phase);
   const canInstall = view.version && !busy && view.phase !== "unsupported";
+  const summary = summarizeUpdateNotes(view.notes);
   return (
     <div className="mg-update-banner" role="status">
       <span className="mg-update-banner-dot" aria-hidden />
       <div className="mg-update-banner-text">
-        <strong>发现新版本 {view.version}</strong>
-        <span>
-          当前 {view.currentVersion}
-          {busy ? ` · ${view.message}` : ""}
-        </span>
+        <div className="mg-update-banner-head">
+          <strong>发现新版本 {view.version}</strong>
+          <span>
+            当前 {view.currentVersion}
+            {busy ? ` · ${view.message}` : ""}
+          </span>
+        </div>
+        {summary && (
+          <p className="mg-update-banner-notes" title={view.notes}>
+            {summary}
+          </p>
+        )}
       </div>
-      <ActionButton
-        size="sm"
-        disabled={!canInstall}
-        onClick={onInstall}
-      >
-        {view.phase === "ready"
-          ? "安装并重启"
-          : busy
-            ? "处理中…"
-            : "下载并更新"}
-      </ActionButton>
-      <ActionButton
-        variant="ghost"
-        size="icon"
-        aria-label="关闭更新提示"
-        onClick={onDismiss}
-      >
-        ×
-      </ActionButton>
+      <div className="mg-update-banner-actions">
+        <ActionButton
+          size="sm"
+          disabled={!canInstall}
+          onClick={onInstall}
+        >
+          {view.phase === "ready"
+            ? "安装并重启"
+            : busy
+              ? "处理中…"
+              : "下载并更新"}
+        </ActionButton>
+        <ActionButton
+          variant="ghost"
+          size="icon"
+          aria-label="关闭更新提示"
+          onClick={onDismiss}
+        >
+          ×
+        </ActionButton>
+      </div>
     </div>
   );
 }

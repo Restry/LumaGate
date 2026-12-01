@@ -558,9 +558,9 @@ def remote_assets(api, release, expected):
 
 def update_notes():
     return (
-        "Provider 新增参与费用估算开关，所有来源默认开启；关闭不影响路由或 Token 统计。\n"
-        "修复原生 GitHub Copilot 已知模型未计价，按对应模型标准价估算。\n"
-        "历史费用按最终来源设置重算，区分主动关闭与缺少价格；保留日志、凭据及客户端配置。"
+        "新增 Antigravity 一键接入与推理档位同步（支持 /v1/models?format=antigravity 与 :effort 路由）。\n"
+        "新增 Codex Responses WebSocket 桥接，消除首次 405 重试并统一归类调用日志接口。\n"
+        "优化界面微交互、同心圆角与分层阴影细节，并支持在更新提示条展示简要更新说明。"
     )
 
 
